@@ -1,0 +1,1996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Living ASCII Portrait — GPU WebGL Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      background-color: #000000;
+      color: #e5e5e5;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas#asciiCanvas {
+      display: block;
+      width: 100%;
+      height: 100dvh;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas#asciiCanvas:active {
+      cursor: grabbing;
+    }
+    canvas#asciiCanvas.calibrating {
+      cursor: crosshair !important;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border: none;
+      border-radius: 9999px;
+      background: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-black text-neutral-200 overflow-hidden">
+
+  <!-- Full-Viewport GPU-Accelerated Living ASCII Canvas -->
+  <canvas id="asciiCanvas"></canvas>
+
+  <!-- Drag & Drop Overlay -->
+  <div id="dropOverlay" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/85 backdrop-blur-md border-2 border-dashed border-white/30 m-4 rounded-2xl pointer-events-none">
+    <div class="text-center px-6">
+      <div class="text-3xl mb-2 text-white/90">✦</div>
+      <p class="text-lg font-medium tracking-wide text-white">Drop Full Portrait Image</p>
+      <p class="text-xs text-neutral-400 mt-1">Renders 100% edge-to-edge on GPU with zero cropping</p>
+    </div>
+  </div>
+
+  <!-- Eye Calibration Banner -->
+  <div id="calibrationBanner" class="fixed top-5 left-1/2 -translate-x-1/2 z-30 hidden items-center gap-2.5 px-4 py-2.5 rounded-full bg-neutral-950/92 border border-emerald-400/35 backdrop-blur-xl shadow-2xl max-w-[94vw]">
+    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+    <span id="calibrationText" class="text-xs sm:text-sm font-medium text-white tracking-wide truncate">Tap or click the center of the Left Eye</span>
+    <button id="cancelCalibrationBtn" class="ml-1 text-xs text-neutral-300 hover:text-white px-2.5 py-1 rounded-full border border-white/15 hover:border-white/35 transition shrink-0">Cancel</button>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-300 px-4 py-2.5 rounded-xl bg-neutral-900/95 border border-white/15 backdrop-blur-xl text-xs font-medium text-white shadow-2xl max-w-[85vw]">
+    Notification
+  </div>
+
+  <!-- Optional Floating FPS HUD (Top-Left) -->
+  <div id="fpsHud" class="fixed top-4 left-4 z-20 hidden items-center gap-2 px-3 py-1.5 rounded-full bg-neutral-950/80 border border-white/10 backdrop-blur-md text-[11px] font-mono text-neutral-300 pointer-events-none">
+    <span id="hudEngineBadge" class="text-emerald-400 font-semibold">WebGL</span>
+    <span class="text-neutral-600">·</span>
+    <span id="hudFpsText">60 FPS</span>
+    <span class="text-neutral-600">·</span>
+    <span id="hudGridText">160×90</span>
+  </div>
+
+  <!-- Minimal Bottom-Right Floating Pill -->
+  <div id="cornerPill" class="fixed bottom-4 right-4 z-20 flex items-center gap-1 rounded-full bg-neutral-950/80 hover:bg-neutral-900/95 border border-white/15 backdrop-blur-xl px-2 py-1.5 text-xs text-neutral-300 transition-all duration-300 shadow-2xl">
+    <button id="toggleDrawerPill" class="px-2.5 py-1 rounded-full hover:bg-white/10 text-neutral-200 hover:text-white transition cursor-pointer focus:outline-none flex items-center gap-1.5" title="Toggle Controls (H)">
+      <span>Controls</span>
+      <kbd class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-neutral-200">H</kbd>
+    </button>
+    <span class="text-neutral-600 select-none">·</span>
+    <button id="quickUploadBtn" class="px-2.5 py-1 rounded-full hover:bg-white/10 text-white font-medium transition cursor-pointer focus:outline-none">
+      Upload Photo
+    </button>
+  </div>
+
+  <!-- Hidden File Input & Webcam Video -->
+  <input type="file" id="photoInput" accept="image/*" class="hidden" />
+  <video id="webcamVideo" autoplay playsinline muted class="hidden"></video>
+
+  <!-- Glassmorphism Controls Drawer -->
+  <aside id="controlDrawer" class="fixed top-0 right-0 h-full w-full sm:w-80 z-30 transform translate-x-full transition-transform duration-300 ease-out bg-neutral-950/90 backdrop-blur-2xl border-l border-white/10 shadow-2xl flex flex-col">
+    <!-- Header with Live FPS Badge -->
+    <div class="flex items-center justify-between px-5 py-4 border-b border-white/10">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm font-semibold tracking-wide text-white">Living ASCII Portrait</h1>
+          <span id="drawerFpsBadge" class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 font-mono text-[10px] text-emerald-300">60 FPS</span>
+        </div>
+        <p id="drawerEngineSubtitle" class="text-[11px] text-neutral-400 mt-0.5">WebGL GPU Shader · Full-Frame</p>
+      </div>
+      <button id="closeDrawerBtn" class="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition" title="Close (H)">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Scrollable Controls -->
+    <div class="flex-1 overflow-y-auto custom-scroll px-5 py-4 space-y-5 text-xs">
+
+      <!-- Mode Selector -->
+      <section>
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400 mb-2">Source Mode</label>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-source="procedural" class="source-btn px-2 py-2 rounded-lg border border-white/25 bg-white/15 text-white font-medium transition">Default</button>
+          <button data-source="upload" class="source-btn px-2 py-2 rounded-lg border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10 transition">Photo</button>
+          <button data-source="webcam" class="source-btn px-2 py-2 rounded-lg border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10 transition">Webcam</button>
+        </div>
+        <div id="uploadExtraControls" class="hidden mt-2 space-y-2">
+          <div class="grid grid-cols-3 gap-1.5">
+            <button id="changePhotoBtn" class="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition">Upload</button>
+            <button id="calibrateEyesBtn" class="py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-200 transition">Place Eyes</button>
+            <button id="resetEyesBtn" class="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition" title="Clear custom eye markers">Reset Eyes</button>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-neutral-400">Calibrated Eye Size</span>
+              <span id="valEyeSize" class="font-mono text-neutral-400">1.0x</span>
+            </div>
+            <input id="sliderEyeSize" type="range" min="0.5" max="2.2" step="0.05" value="1.0" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Framing Mode -->
+      <section>
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400 mb-2">Framing</label>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-framing="contain" class="framing-btn px-2.5 py-2 rounded-lg border border-white/25 bg-white/15 text-white font-medium transition">Full Image (No Crop)</button>
+          <button data-framing="cover" class="framing-btn px-2.5 py-2 rounded-lg border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10 transition">Fill Screen</button>
+        </div>
+      </section>
+
+      <!-- Performance Mode & HUD -->
+      <section class="space-y-2.5">
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400">Performance</label>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-perf="auto" class="perf-btn px-2 py-1.5 rounded-lg border border-white/25 bg-white/15 text-white font-medium transition">Auto</button>
+          <button data-perf="high" class="perf-btn px-2 py-1.5 rounded-lg border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10 transition">High</button>
+          <button data-perf="battery" class="perf-btn px-2 py-1.5 rounded-lg border border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10 transition">Battery</button>
+        </div>
+        <div class="flex items-center justify-between pt-0.5">
+          <span class="text-neutral-300">Show FPS HUD</span>
+          <button id="toggleHudBtn" class="w-10 h-5 rounded-full bg-white/15 relative transition-colors focus:outline-none">
+            <span id="hudKnob" class="block w-3.5 h-3.5 rounded-full bg-neutral-300 transform translate-x-1 transition-transform"></span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Color Theme -->
+      <section>
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400 mb-2">Color Theme</label>
+        <div class="grid grid-cols-2 gap-1.5" id="themeList"></div>
+      </section>
+
+      <!-- Character Set -->
+      <section>
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400 mb-2">Character Set</label>
+        <div class="grid grid-cols-2 gap-1.5" id="charsetList"></div>
+      </section>
+
+      <!-- Real-Time GPU Sliders -->
+      <section class="space-y-3.5">
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400">Image & Motion Tuning</label>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Density (Columns)</span>
+            <span id="valDensity" class="font-mono text-neutral-400">160 cols</span>
+          </div>
+          <input id="sliderDensity" type="range" min="60" max="260" step="4" value="160" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Contrast</span>
+            <span id="valContrast" class="font-mono text-neutral-400">1.15</span>
+          </div>
+          <input id="sliderContrast" type="range" min="0.5" max="2.2" step="0.05" value="1.15" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Brightness</span>
+            <span id="valBrightness" class="font-mono text-neutral-400">+0.00</span>
+          </div>
+          <input id="sliderBrightness" type="range" min="-0.35" max="0.35" step="0.01" value="0" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Shadow Lift</span>
+            <span id="valShadowLift" class="font-mono text-neutral-400">18%</span>
+          </div>
+          <input id="sliderShadowLift" type="range" min="0" max="0.5" step="0.01" value="0.18" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Cutoff</span>
+            <span id="valCutoff" class="font-mono text-neutral-400">0.01</span>
+          </div>
+          <input id="sliderCutoff" type="range" min="0.0" max="0.35" step="0.01" value="0.01" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Phosphor Glow</span>
+            <span id="valGlow" class="font-mono text-neutral-400">0.35</span>
+          </div>
+          <input id="sliderGlow" type="range" min="0" max="1.0" step="0.05" value="0.35" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-neutral-300">Motion Intensity</span>
+            <span id="valMotion" class="font-mono text-neutral-400">1.0x</span>
+          </div>
+          <input id="sliderMotion" type="range" min="0" max="2.0" step="0.1" value="1.0" />
+        </div>
+      </section>
+
+      <!-- Actions -->
+      <section class="space-y-2">
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400">Actions</label>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="blinkNowBtn" class="py-2 px-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition" title="Spacebar">Blink</button>
+          <button id="replayRevealBtn" class="py-2 px-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition" title="R key">Reveal</button>
+          <button id="resetViewBtn" class="py-2 px-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition" title="0 key">Reset View</button>
+        </div>
+      </section>
+
+      <!-- Export -->
+      <section class="space-y-2 pb-4">
+        <label class="block text-[10px] font-semibold uppercase tracking-widest text-neutral-400">Export Full Artwork</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="exportPngBtn" class="py-2 px-3 rounded-lg bg-white text-black font-medium hover:bg-neutral-200 transition">Download PNG</button>
+          <button id="copyAsciiBtn" class="py-2 px-3 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-white transition">Copy ASCII</button>
+        </div>
+      </section>
+
+      <!-- Shortcuts -->
+      <section class="border-t border-white/10 pt-3 pb-2 text-[10px] text-neutral-500 space-y-1">
+        <div class="flex justify-between"><span>Paste Photo</span><span class="font-mono text-neutral-400">Ctrl / Cmd + V</span></div>
+        <div class="flex justify-between"><span>Toggle Controls</span><span class="font-mono text-neutral-400">H</span></div>
+        <div class="flex justify-between"><span>Blink / Ripple</span><span class="font-mono text-neutral-400">Space / Click</span></div>
+        <div class="flex justify-between"><span>Replay Reveal</span><span class="font-mono text-neutral-400">R</span></div>
+        <div class="flex justify-between"><span>Reset Camera</span><span class="font-mono text-neutral-400">0 / Double-Click</span></div>
+      </section>
+    </div>
+  </aside>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. CHARACTER SETS & COLOR THEMES
+      // =========================================================================
+      const CHARSETS = {
+        detailed: { name: 'Classic Detailed', ramp: ' .,:;irsXA253hMHGS#9B&@' },
+        minimal:  { name: 'Crisp Minimal',    ramp: ' .:-=+*#%@' },
+        binary:   { name: 'Binary (01)',      ramp: ' 01' },
+        blocks:   { name: 'Blocks',           ramp: ' ░▒▓█' }
+      };
+
+      const THEMES = {
+        original: {
+          name: 'Original Color',
+          swatch: 'conic-gradient(from 90deg, #f43f5e, #f59e0b, #10b981, #38bdf8, #a855f7, #f43f5e)',
+          isOriginal: true,
+          low:  [0.24, 0.24, 0.27],
+          mid:  [0.72, 0.72, 0.76],
+          high: [1.00, 1.00, 1.00]
+        },
+        silver: {
+          name: 'Silver Mono',
+          swatch: 'linear-gradient(135deg, #2b2f38, #f5f7fa)',
+          isOriginal: false,
+          low:  [0.22, 0.24, 0.28],
+          mid:  [0.68, 0.72, 0.78],
+          high: [1.00, 1.00, 1.00]
+        },
+        cyan: {
+          name: 'Cyber Cyan',
+          swatch: 'linear-gradient(135deg, #0c4a6e, #38bdf8)',
+          isOriginal: false,
+          low:  [0.06, 0.28, 0.40],
+          mid:  [0.22, 0.75, 0.96],
+          high: [0.88, 0.98, 1.00]
+        },
+        matrix: {
+          name: 'Matrix Green',
+          swatch: 'linear-gradient(135deg, #064e3b, #34d399)',
+          isOriginal: false,
+          low:  [0.05, 0.30, 0.18],
+          mid:  [0.16, 0.82, 0.52],
+          high: [0.80, 1.00, 0.90]
+        },
+        amber: {
+          name: 'Warm Amber',
+          swatch: 'linear-gradient(135deg, #78350f, #fbbf24)',
+          isOriginal: false,
+          low:  [0.35, 0.18, 0.05],
+          mid:  [0.92, 0.62, 0.18],
+          high: [1.00, 0.93, 0.72]
+        },
+        rose: {
+          name: 'Crimson Rose',
+          swatch: 'linear-gradient(135deg, #5c0f2b, #fb7185)',
+          isOriginal: false,
+          low:  [0.38, 0.08, 0.18],
+          mid:  [0.94, 0.34, 0.52],
+          high: [1.00, 0.86, 0.90]
+        },
+        violet: {
+          name: 'Neon Violet',
+          swatch: 'linear-gradient(135deg, #3b0764, #c084fc)',
+          isOriginal: false,
+          low:  [0.24, 0.08, 0.42],
+          mid:  [0.72, 0.42, 0.98],
+          high: [0.95, 0.88, 1.00]
+        }
+      };
+
+      // =========================================================================
+      // 2. APPLICATION STATE (ZERO PER-FRAME ALLOCATIONS)
+      // =========================================================================
+      const state = {
+        source: 'procedural',   // 'procedural' | 'upload' | 'webcam'
+        framing: 'contain',     // 'contain' (Full Image No Crop) | 'cover' (Fill Screen)
+        perfMode: 'auto',       // 'auto' | 'high' | 'battery'
+        theme: 'silver',
+        charset: 'detailed',
+
+        // Image & Motion Tuning
+        density: 160,
+        contrast: 1.15,
+        brightness: 0.0,
+        shadowLift: 0.18,
+        cutoff: 0.01,
+        glow: 0.35,
+        motion: 1.0,
+        eyeSizeScale: 1.0,
+
+        drawerOpen: false,
+        showHud: false,
+
+        // Camera (damped)
+        zoom: 1.0,
+        targetZoom: 1.0,
+        panX: 0,
+        panY: 0,
+        targetPanX: 0,
+        targetPanY: 0,
+
+        // Pointer (damped)
+        pointerX: -9999,
+        pointerY: -9999,
+        pointerNormX: 0,
+        pointerNormY: 0,
+        pointerActive: false,
+        lastPointerMoveTime: 0,
+
+        // Eye gaze & blinking
+        gazeX: 0,
+        gazeY: 0,
+        saccadeX: 0,
+        saccadeY: 0,
+        nextSaccadeTime: 0,
+        blinkAmount: 0,
+        blinkState: 'open',
+        blinkProgress: 0,
+        nextBlinkTime: 0,
+        pendingDoubleBlink: false,
+
+        // Entrance reveal & up to 4 simultaneous ripples (pre-allocated Float32Array)
+        revealStartTime: 0,
+        revealDuration: 1.75,
+        rippleData: new Float32Array(16), // 4 x vec4(x, y, startTime, active)
+        rippleCursor: 0,
+
+        // Eye calibration (normalized 0..1 relative to FULL image)
+        calibrating: false,
+        calibrationStep: 0,
+        customEyes: null,
+
+        // Media sources
+        uploadedImage: null,
+        webcamStream: null,
+        webcamReady: false,
+        lastWebcamTime: -1,
+        sourceNatW: 600,
+        sourceNatH: 720,
+
+        // Engine state
+        useWebGL: true,
+        rafId: null,
+        isPaused: false
+      };
+
+      const PROCEDURAL_EYES = {
+        left:  { x: 0.405, y: 0.432, rx: 0.045, ry: 0.021 },
+        right: { x: 0.595, y: 0.432, rx: 0.045, ry: 0.021 }
+      };
+
+      // =========================================================================
+      // 3. PROCEDURAL CHIAROSCURO DEFAULT PORTRAIT (Rendered Once on Startup)
+      // =========================================================================
+      const DEF_W = 600;
+      const DEF_H = 720;
+      const basePortraitCanvas = document.createElement('canvas');
+      basePortraitCanvas.width = DEF_W;
+      basePortraitCanvas.height = DEF_H;
+      const baseCtx = basePortraitCanvas.getContext('2d');
+
+      function synthesizeProceduralPortrait() {
+        const ctx = baseCtx;
+        ctx.clearRect(0, 0, DEF_W, DEF_H);
+        ctx.fillStyle = '#08090c';
+        ctx.fillRect(0, 0, DEF_W, DEF_H);
+
+        // Studio Rembrandt backdrop halo
+        const bgHalo = ctx.createRadialGradient(300, 320, 40, 300, 340, 360);
+        bgHalo.addColorStop(0, '#23262e');
+        bgHalo.addColorStop(0.65, '#0e1015');
+        bgHalo.addColorStop(1, '#040507');
+        ctx.fillStyle = bgHalo;
+        ctx.fillRect(0, 0, DEF_W, DEF_H);
+
+        // Volumetric back hair
+        ctx.save();
+        const backHairGrad = ctx.createRadialGradient(300, 310, 60, 300, 360, 290);
+        backHairGrad.addColorStop(0, '#4d4d4d');
+        backHairGrad.addColorStop(0.55, '#262626');
+        backHairGrad.addColorStop(1, '#101010');
+        ctx.fillStyle = backHairGrad;
+        ctx.beginPath();
+        ctx.moveTo(115, 280);
+        ctx.bezierCurveTo(95, 120, 210, 58, 300, 62);
+        ctx.bezierCurveTo(395, 58, 505, 120, 485, 280);
+        ctx.bezierCurveTo(510, 440, 520, 570, 465, 690);
+        ctx.lineTo(135, 690);
+        ctx.bezierCurveTo(80, 570, 90, 440, 115, 280);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Shoulders & neck
+        ctx.save();
+        const shoulderGrad = ctx.createLinearGradient(160, 535, 440, 710);
+        shoulderGrad.addColorStop(0, '#a4a4a4');
+        shoulderGrad.addColorStop(0.4, '#6d6d6d');
+        shoulderGrad.addColorStop(0.85, '#2c2c2c');
+        shoulderGrad.addColorStop(1, '#121212');
+        ctx.fillStyle = shoulderGrad;
+        ctx.beginPath();
+        ctx.moveTo(246, 510);
+        ctx.quadraticCurveTo(185, 545, 95, 605);
+        ctx.lineTo(68, 720);
+        ctx.lineTo(532, 720);
+        ctx.lineTo(505, 605);
+        ctx.quadraticCurveTo(415, 545, 354, 510);
+        ctx.closePath();
+        ctx.fill();
+
+        const neckGrad = ctx.createLinearGradient(242, 470, 362, 575);
+        neckGrad.addColorStop(0, '#c8c8c8');
+        neckGrad.addColorStop(0.45, '#8a8a8a');
+        neckGrad.addColorStop(0.88, '#323232');
+        neckGrad.addColorStop(1, '#1c1c1c');
+        ctx.fillStyle = neckGrad;
+        ctx.beginPath();
+        ctx.moveTo(250, 465);
+        ctx.quadraticCurveTo(256, 535, 240, 585);
+        ctx.quadraticCurveTo(300, 610, 360, 585);
+        ctx.quadraticCurveTo(344, 535, 350, 465);
+        ctx.closePath();
+        ctx.fill();
+
+        const jawShadow = ctx.createRadialGradient(302, 488, 14, 302, 512, 85);
+        jawShadow.addColorStop(0, 'rgba(0,0,0,0.88)');
+        jawShadow.addColorStop(0.65, 'rgba(0,0,0,0.48)');
+        jawShadow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = jawShadow;
+        ctx.beginPath();
+        ctx.ellipse(302, 510, 78, 52, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Sculpted oval face
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(300, 152);
+        ctx.bezierCurveTo(396, 152, 434, 232, 428, 336);
+        ctx.bezierCurveTo(422, 424, 378, 492, 300, 506);
+        ctx.bezierCurveTo(222, 492, 178, 424, 172, 336);
+        ctx.bezierCurveTo(166, 232, 204, 152, 300, 152);
+        ctx.closePath();
+        ctx.clip();
+
+        const faceBase = ctx.createRadialGradient(242, 265, 20, 305, 335, 225);
+        faceBase.addColorStop(0, '#f5f5f5');
+        faceBase.addColorStop(0.32, '#cecece');
+        faceBase.addColorStop(0.62, '#848484');
+        faceBase.addColorStop(0.86, '#383838');
+        faceBase.addColorStop(1, '#181818');
+        ctx.fillStyle = faceBase;
+        ctx.fillRect(150, 140, 300, 380);
+
+        // Forehead & cheekbone highlights
+        const forehead = ctx.createRadialGradient(272, 222, 8, 285, 232, 88);
+        forehead.addColorStop(0, 'rgba(255,255,255,0.56)');
+        forehead.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = forehead;
+        ctx.beginPath();
+        ctx.ellipse(285, 230, 88, 52, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+
+        const leftCheek = ctx.createRadialGradient(232, 358, 6, 236, 365, 58);
+        leftCheek.addColorStop(0, 'rgba(255,255,255,0.52)');
+        leftCheek.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = leftCheek;
+        ctx.beginPath();
+        ctx.ellipse(236, 365, 54, 38, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye sockets & eyebrows
+        const drawSocket = (cx, cy, alpha) => {
+          const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, 48);
+          g.addColorStop(0, `rgba(10,10,10,${alpha})`);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, 48, 30, 0, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        drawSocket(243, 308, 0.58);
+        drawSocket(357, 308, 0.68);
+
+        ctx.strokeStyle = '#121212';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(202, 286);
+        ctx.quadraticCurveTo(238, 267, 278, 281);
+        ctx.moveTo(322, 281);
+        ctx.quadraticCurveTo(362, 267, 398, 286);
+        ctx.stroke();
+
+        // Nose
+        const noseTip = ctx.createRadialGradient(296, 374, 2, 298, 376, 17);
+        noseTip.addColorStop(0, 'rgba(255,255,255,0.88)');
+        noseTip.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = noseTip;
+        ctx.beginPath();
+        ctx.arc(298, 376, 17, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(12,12,12,0.8)';
+        ctx.beginPath();
+        ctx.ellipse(285, 386, 8.5, 4.2, 0.18, 0, Math.PI * 2);
+        ctx.ellipse(315, 386, 8.5, 4.2, -0.18, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Lips
+        ctx.fillStyle = '#525252';
+        ctx.beginPath();
+        ctx.moveTo(256, 426);
+        ctx.quadraticCurveTo(282, 411, 300, 419);
+        ctx.quadraticCurveTo(318, 411, 344, 426);
+        ctx.quadraticCurveTo(300, 434, 256, 426);
+        ctx.closePath();
+        ctx.fill();
+
+        const lowerLipGrad = ctx.createRadialGradient(294, 437, 4, 300, 439, 44);
+        lowerLipGrad.addColorStop(0, '#e2e2e2');
+        lowerLipGrad.addColorStop(0.55, '#989898');
+        lowerLipGrad.addColorStop(1, '#3b3b3b');
+        ctx.fillStyle = lowerLipGrad;
+        ctx.beginPath();
+        ctx.moveTo(258, 427);
+        ctx.quadraticCurveTo(300, 456, 342, 427);
+        ctx.quadraticCurveTo(300, 434, 258, 427);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#0d0d0d';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(255, 426);
+        ctx.quadraticCurveTo(300, 431, 345, 426);
+        ctx.stroke();
+
+        ctx.restore();
+
+        // Framing hair strands
+        const drawStrand = (pts, width, color) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pts[0], pts[1]);
+          ctx.bezierCurveTo(pts[2], pts[3], pts[4], pts[5], pts[6], pts[7]);
+          ctx.stroke();
+        };
+        drawStrand([300, 82, 165, 85, 130, 235, 145, 420], 54, '#1e1e1e');
+        drawStrand([300, 82, 435, 85, 470, 235, 455, 420], 54, '#161616');
+        drawStrand([282, 102, 178, 132, 138, 280, 162, 455], 14, '#7a7a7a');
+        drawStrand([252, 124, 175, 162, 152, 265, 174, 375], 7, '#cccccc');
+        drawStrand([318, 102, 422, 132, 462, 280, 438, 455], 14, '#4e4e4e');
+        drawStrand([360, 128, 448, 185, 474, 305, 452, 445], 6, '#9e9e9e');
+      }
+
+      // =========================================================================
+      // 4. HIGH-DPI GLYPH ATLAS GENERATOR (Generated Once per Charset Change)
+      // =========================================================================
+      const GLYPH_CELL = 64;
+      const atlasCanvas = document.createElement('canvas');
+      const atlasCtx = atlasCanvas.getContext('2d');
+
+      function buildGlyphAtlas(ramp) {
+        const count = ramp.length;
+        atlasCanvas.width = count * GLYPH_CELL;
+        atlasCanvas.height = GLYPH_CELL;
+        atlasCtx.clearRect(0, 0, atlasCanvas.width, atlasCanvas.height);
+        atlasCtx.fillStyle = '#ffffff';
+        atlasCtx.font = `600 ${Math.floor(GLYPH_CELL * 0.82)}px "JetBrains Mono", ui-monospace, SFMono-Regular, monospace`;
+        atlasCtx.textAlign = 'center';
+        atlasCtx.textBaseline = 'middle';
+
+        for (let i = 0; i < count; i++) {
+          atlasCtx.fillText(ramp[i], i * GLYPH_CELL + GLYPH_CELL * 0.5, GLYPH_CELL * 0.53);
+        }
+        return atlasCanvas;
+      }
+
+      // =========================================================================
+      // 5. GPU-ACCELERATED WEBGL ENGINE (2-Pass ASCII + Soft Phosphor Bloom)
+      // =========================================================================
+      const canvas = document.getElementById('asciiCanvas');
+      const webcamVideo = document.getElementById('webcamVideo');
+
+      let gl = null;
+      let ctx2d = null;
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = 1;
+
+      const VERT_SRC = `
+        attribute vec2 aPos;
+        varying vec2 vUv;
+        void main() {
+          vUv = aPos * 0.5 + 0.5;
+          gl_Position = vec4(aPos, 0.0, 1.0);
+        }
+      `;
+
+      // Pass 1: Full-frame GPU Living ASCII Shader (Eyes, Blink, Hair Flow, Breathing, Aura, Ripples, Reveal)
+      const ASCII_FRAG_SRC = `
+        precision highp float;
+
+        varying vec2 vUv;
+
+        uniform sampler2D uSourceTex;
+        uniform sampler2D uAtlasTex;
+        uniform float uGlyphCount;
+        uniform vec2 uResolution;
+        uniform vec4 uRect;          // x, y, w, h in pixels (top-left origin)
+        uniform vec2 uGrid;          // cols, rows
+        uniform float uTime;
+        uniform float uMirrorX;
+
+        // Image tuning
+        uniform float uContrast;
+        uniform float uBrightness;
+        uniform float uShadowLift;
+        uniform float uCutoff;
+        uniform float uMotion;
+
+        // Theme
+        uniform float uIsOriginalColor;
+        uniform vec3 uColorLow;
+        uniform vec3 uColorMid;
+        uniform vec3 uColorHigh;
+
+        // Interactive & Living state
+        uniform vec2 uPointer;       // px (top-left origin)
+        uniform float uPointerActive;
+        uniform float uRevealP;
+        uniform vec4 uRipples[4];    // x, y, startTime, active
+
+        // Eyes (normalized 0..1 in source image space)
+        uniform float uEyeEnabled;
+        uniform vec4 uEyeLeft;       // cx, cy, rx, ry
+        uniform vec4 uEyeRight;      // cx, cy, rx, ry
+        uniform vec2 uGaze;
+        uniform float uBlink;
+
+        // Calibration preview
+        uniform float uCalibrating;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        // Procedural eye overlay computed directly on GPU inside calibrated elliptical mask
+        vec3 applyDynamicEye(vec2 uv, vec3 baseCol, vec4 eye, vec2 gaze, float blink) {
+          if (eye.z <= 0.001) return baseCol;
+          vec2 d = (uv - eye.xy) / eye.zw;
+          float r2 = dot(d, d);
+          if (r2 > 1.35) return baseCol;
+
+          float openH = max(0.05, 1.0 - blink);
+          // Almond eye shape
+          float almondY = d.y / openH;
+          float arch = 1.0 - d.x * d.x * 0.85;
+          float inside = smoothstep(0.08, -0.08, abs(almondY) - arch);
+
+          if (inside < 0.01) {
+            // Subtle upper lash line when blinking
+            float lashDist = abs(d.y - (blink * 0.45 - 0.15) * arch);
+            float lash = smoothstep(0.24, 0.0, lashDist) * smoothstep(1.15, 0.75, abs(d.x));
+            return mix(baseCol, vec3(0.04), lash * 0.75);
+          }
+
+          // Sclera shading
+          float scleraShade = clamp(1.0 - r2 * 0.42, 0.35, 1.0);
+          vec3 eyeCol = vec3(scleraShade * 0.92);
+
+          // Iris & Pupil shifted by gaze
+          vec2 irisCenter = vec2(gaze.x * 0.36, gaze.y * 0.32);
+          vec2 id = (d - irisCenter) * vec2(1.0, eye.w / max(0.001, eye.z));
+          float ir = length(id);
+          float irisR = 0.44;
+          float pupilR = 0.21;
+
+          if (ir < irisR) {
+            float irisShade = mix(0.08, 0.28, smoothstep(pupilR, irisR, ir));
+            eyeCol = vec3(irisShade);
+            if (ir < pupilR) {
+              eyeCol = vec3(0.02);
+            }
+          }
+
+          // Specular catchlight
+          vec2 specD = id - vec2(-0.13, -0.13);
+          float spec = smoothstep(0.11, 0.03, length(specD));
+          eyeCol = mix(eyeCol, vec3(1.0), spec);
+
+          // Eyelid shadow
+          float lidShadow = smoothstep(0.45, 0.95, -almondY);
+          eyeCol *= (1.0 - lidShadow * 0.45);
+
+          return mix(baseCol, eyeCol, inside * (1.0 - blink * 0.85));
+        }
+
+        void main() {
+          // Convert WebGL bottom-left gl_FragCoord to top-left CSS pixel coordinates
+          vec2 fragPx = vec2(vUv.x * uResolution.x, (1.0 - vUv.y) * uResolution.y);
+
+          // Organic breathing scale around portrait center
+          vec2 centerPx = uRect.xy + uRect.zw * 0.5;
+          float breath = 1.0 + sin(uTime * 1.45) * 0.0055 * uMotion;
+          vec2 localPx = (fragPx - centerPx) / breath + centerPx;
+
+          // Normalized portrait UV (0..1, top-left origin)
+          vec2 pUv = (localPx - uRect.xy) / uRect.zw;
+
+          // Subtle background ambient motes outside/behind portrait
+          vec3 bgCol = vec3(0.0);
+
+          if (pUv.x < 0.0 || pUv.x > 1.0 || pUv.y < 0.0 || pUv.y > 1.0) {
+            gl_FragColor = vec4(bgCol, 1.0);
+            return;
+          }
+
+          // Subtle hair / outer-edge wind flow (keeps bright facial core crisp)
+          vec2 sampleCheckUv = vec2(uMirrorX > 0.5 ? 1.0 - pUv.x : pUv.x, pUv.y);
+          vec3 rawCheck = texture2D(uSourceTex, sampleCheckUv).rgb;
+          float rawLum = dot(rawCheck, vec3(0.2126, 0.7152, 0.0722));
+          float edgeW = clamp(length(pUv - vec2(0.5, 0.48)) * 1.35, 0.0, 1.0);
+          float darkW = clamp(1.0 - rawLum * 1.65, 0.0, 1.0);
+          float flowW = edgeW * (0.22 + darkW * 0.78) * uMotion;
+
+          vec2 flowedUv = pUv;
+          if (flowW > 0.05) {
+            flowedUv.x += sin(uTime * 1.85 + pUv.y * 8.0 + pUv.x * 3.0) * 0.0022 * flowW;
+            flowedUv.y += cos(uTime * 1.45 + pUv.x * 6.5) * 0.0012 * flowW;
+          }
+
+          // Quantize to ASCII grid cell
+          vec2 gridPos = flowedUv * uGrid;
+          vec2 cellIdx = floor(gridPos);
+          vec2 cellUv = fract(gridPos);
+          vec2 cellCenterUv = (cellIdx + 0.5) / uGrid;
+
+          vec2 srcUv = vec2(uMirrorX > 0.5 ? 1.0 - cellCenterUv.x : cellCenterUv.x, cellCenterUv.y);
+          vec3 srcCol = texture2D(uSourceTex, clamp(srcUv, 0.0, 1.0)).rgb;
+
+          // Apply GPU dynamic eyes if enabled and not calibrating
+          if (uEyeEnabled > 0.5 && uCalibrating < 0.5) {
+            srcCol = applyDynamicEye(cellCenterUv, srcCol, uEyeLeft, uGaze, uBlink);
+            srcCol = applyDynamicEye(cellCenterUv, srcCol, uEyeRight, uGaze, uBlink);
+          }
+
+          // Perceived luminance (Rec. 709)
+          float lum = dot(srcCol, vec3(0.2126, 0.7152, 0.0722));
+
+          // Shadow lift (preserves dark hair & outer details)
+          if (uShadowLift > 0.001) {
+            lum = pow(max(0.0, lum), 1.0 - uShadowLift * 0.72) + uShadowLift * 0.11;
+          }
+
+          // Contrast & Brightness
+          lum = (lum - 0.5) * uContrast + 0.5 + uBrightness;
+
+          // Cutoff
+          float visible = step(uCutoff, lum);
+          lum = clamp((lum - uCutoff) / max(0.01, 1.0 - uCutoff), 0.0, 1.0);
+
+          // Cinematic entrance decode reveal
+          float decodeNoise = 0.0;
+          if (uRevealP < 0.999) {
+            float distC = length((cellCenterUv - vec2(0.5, 0.48)) * 1.15);
+            float wave = uRevealP * 1.65 - distC;
+            if (wave <= 0.0) {
+              visible = 0.0;
+            } else {
+              float loc = clamp(wave * 2.5, 0.0, 1.0);
+              lum *= loc;
+              if (loc < 0.85) decodeNoise = 1.0 - loc;
+            }
+          }
+
+          // Cursor illumination aura
+          float auraBoost = 0.0;
+          if (uPointerActive > 0.5) {
+            vec2 cellPx = uRect.xy + cellCenterUv * uRect.zw;
+            float auraR = max(85.0, min(uResolution.x, uResolution.y) * 0.22);
+            float dPtr = length(cellPx - uPointer);
+            if (dPtr < auraR) {
+              float f = 1.0 - dPtr / auraR;
+              auraBoost = f * f * 0.34;
+            }
+          }
+
+          // Up to 4 simultaneous click decode ripples
+          float rippleShimmer = 0.0;
+          vec2 cellPx = uRect.xy + cellCenterUv * uRect.zw;
+          float maxRipR = max(uResolution.x, uResolution.y) * 0.45;
+          for (int i = 0; i < 4; i++) {
+            vec4 rip = uRipples[i];
+            if (rip.w > 0.5) {
+              float age = uTime - rip.z;
+              if (age >= 0.0 && age < 1.3) {
+                float rad = age * maxRipR * 1.15;
+                float band = abs(length(cellPx - rip.xy) - rad);
+                if (band < 36.0) {
+                  float s = (1.0 - band / 36.0) * (1.0 - age / 1.3);
+                  rippleShimmer = max(rippleShimmer, s);
+                }
+              }
+            }
+          }
+
+          float finalLum = clamp(lum + auraBoost + rippleShimmer * 0.42, 0.0, 1.0);
+
+          // Select glyph index in atlas
+          float gIdx = floor(finalLum * (uGlyphCount - 1.0) + 0.5);
+          gIdx = clamp(gIdx, 1.0, uGlyphCount - 1.0);
+
+          if (decodeNoise > 0.15 || rippleShimmer > 0.22) {
+            float rnd = hash21(cellIdx + floor(uTime * 18.0) * 0.13);
+            gIdx = clamp(floor(rnd * uGlyphCount), 1.0, uGlyphCount - 1.0);
+          }
+
+          // Sample crisp glyph from atlas
+          vec2 atlasUv = vec2((gIdx + cellUv.x) / uGlyphCount, cellUv.y);
+          float glyphAlpha = texture2D(uAtlasTex, atlasUv).a * visible;
+
+          // Colorize glyph
+          vec3 glyphCol;
+          if (uIsOriginalColor > 0.5) {
+            float lift = 1.0 + uShadowLift * 0.65 + auraBoost * 0.8 + rippleShimmer * 0.6;
+            glyphCol = clamp(srcCol * lift + vec3(uShadowLift * 0.11), 0.0, 1.0);
+          } else {
+            if (finalLum < 0.55) {
+              glyphCol = mix(uColorLow, uColorMid, finalLum / 0.55);
+            } else {
+              glyphCol = mix(uColorMid, uColorHigh, (finalLum - 0.55) / 0.45);
+            }
+          }
+
+          vec3 outCol = glyphCol * glyphAlpha;
+
+          // Translucent source preview when calibrating eyes
+          if (uCalibrating > 0.5) {
+            vec3 previewCol = texture2D(uSourceTex, sampleCheckUv).rgb;
+            outCol = mix(outCol, previewCol, 0.42);
+          }
+
+          gl_FragColor = vec4(outCol, 1.0);
+        }
+      `;
+
+      // Pass 2: Fast 9-Tap Soft Phosphor Bloom Composite Shader
+      const BLOOM_FRAG_SRC = `
+        precision mediump float;
+        varying vec2 vUv;
+        uniform sampler2D uSceneTex;
+        uniform vec2 uTexel;
+        uniform float uGlow;
+
+        void main() {
+          vec3 base = texture2D(uSceneTex, vUv).rgb;
+          if (uGlow <= 0.01) {
+            gl_FragColor = vec4(base, 1.0);
+            return;
+          }
+
+          vec2 off1 = uTexel * 2.2;
+          vec2 off2 = uTexel * 4.5;
+
+          vec3 blur = base * 0.20;
+          blur += texture2D(uSceneTex, vUv + vec2( off1.x, 0.0)).rgb * 0.12;
+          blur += texture2D(uSceneTex, vUv + vec2(-off1.x, 0.0)).rgb * 0.12;
+          blur += texture2D(uSceneTex, vUv + vec2(0.0,  off1.y)).rgb * 0.12;
+          blur += texture2D(uSceneTex, vUv + vec2(0.0, -off1.y)).rgb * 0.12;
+          blur += texture2D(uSceneTex, vUv + vec2( off2.x,  off2.y)).rgb * 0.08;
+          blur += texture2D(uSceneTex, vUv + vec2(-off2.x,  off2.y)).rgb * 0.08;
+          blur += texture2D(uSceneTex, vUv + vec2( off2.x, -off2.y)).rgb * 0.08;
+          blur += texture2D(uSceneTex, vUv + vec2(-off2.x, -off2.y)).rgb * 0.08;
+
+          vec3 finalCol = base + blur * (uGlow * 1.15);
+          gl_FragColor = vec4(finalCol, 1.0);
+        }
+      `;
+
+      const glRes = {
+        asciiProg: null,
+        bloomProg: null,
+        quadBuf: null,
+        sourceTex: null,
+        atlasTex: null,
+        fbo: null,
+        fboTex: null,
+        fboW: 0,
+        fboH: 0,
+        uAscii: {},
+        uBloom: {}
+      };
+
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(s));
+          gl.deleteShader(s);
+          return null;
+        }
+        return s;
+      }
+
+      function createProgram(vsSrc, fsSrc) {
+        const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+        const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+        if (!vs || !fs) return null;
+        const p = gl.createProgram();
+        gl.attachShader(p, vs);
+        gl.attachShader(p, fs);
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          console.error('Program link error:', gl.getProgramInfoLog(p));
+          return null;
+        }
+        return p;
+      }
+
+      function createClampTexture() {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return tex;
+      }
+
+      function initWebGL() {
+        try {
+          gl = canvas.getContext('webgl', {
+            alpha: false,
+            antialias: false,
+            depth: false,
+            stencil: false,
+            preserveDrawingBuffer: true,
+            powerPreference: 'high-performance'
+          }) || canvas.getContext('experimental-webgl', {
+            alpha: false,
+            preserveDrawingBuffer: true
+          });
+        } catch (e) {
+          gl = null;
+        }
+
+        if (!gl) return false;
+
+        glRes.asciiProg = createProgram(VERT_SRC, ASCII_FRAG_SRC);
+        glRes.bloomProg = createProgram(VERT_SRC, BLOOM_FRAG_SRC);
+        if (!glRes.asciiProg || !glRes.bloomProg) return false;
+
+        // Fullscreen quad
+        glRes.quadBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, glRes.quadBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+        // Textures
+        glRes.sourceTex = createClampTexture();
+        glRes.atlasTex = createClampTexture();
+        glRes.fboTex = createClampTexture();
+        glRes.fbo = gl.createFramebuffer();
+
+        // Cache uniform locations
+        const p1 = glRes.asciiProg;
+        const names1 = [
+          'uSourceTex', 'uAtlasTex', 'uGlyphCount', 'uResolution', 'uRect', 'uGrid', 'uTime', 'uMirrorX',
+          'uContrast', 'uBrightness', 'uShadowLift', 'uCutoff', 'uMotion',
+          'uIsOriginalColor', 'uColorLow', 'uColorMid', 'uColorHigh',
+          'uPointer', 'uPointerActive', 'uRevealP', 'uRipples',
+          'uEyeEnabled', 'uEyeLeft', 'uEyeRight', 'uGaze', 'uBlink', 'uCalibrating'
+        ];
+        names1.forEach(n => { glRes.uAscii[n] = gl.getUniformLocation(p1, n); });
+        glRes.aPos1 = gl.getAttribLocation(p1, 'aPos');
+
+        const p2 = glRes.bloomProg;
+        glRes.uBloom.uSceneTex = gl.getUniformLocation(p2, 'uSceneTex');
+        glRes.uBloom.uTexel = gl.getUniformLocation(p2, 'uTexel');
+        glRes.uBloom.uGlow = gl.getUniformLocation(p2, 'uGlow');
+        glRes.aPos2 = gl.getAttribLocation(p2, 'aPos');
+
+        return true;
+      }
+
+      function ensureFboSize(w, h) {
+        if (!gl || (glRes.fboW === w && glRes.fboH === h)) return;
+        glRes.fboW = w;
+        glRes.fboH = h;
+        gl.bindTexture(gl.TEXTURE_2D, glRes.fboTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, glRes.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glRes.fboTex, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      function uploadAtlasToGPU() {
+        const ramp = (CHARSETS[state.charset] || CHARSETS.detailed).ramp;
+        const c = buildGlyphAtlas(ramp);
+        if (gl) {
+          gl.bindTexture(gl.TEXTURE_2D, glRes.atlasTex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+        }
+      }
+
+      function uploadSourceToGPU(sourceEl) {
+        if (!gl || !sourceEl) return;
+        gl.bindTexture(gl.TEXTURE_2D, glRes.sourceTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceEl);
+      }
+
+      // =========================================================================
+      // 6. FAST CANVAS 2D PRE-BAKED GLYPH SPRITE ATLAS FALLBACK (Zero fillText)
+      // =========================================================================
+      const fallbackSampleCanvas = document.createElement('canvas');
+      const fallbackSampleCtx = fallbackSampleCanvas.getContext('2d', { willReadFrequently: true });
+
+      function renderCanvas2DFallback(rect, cols, rows) {
+        if (!ctx2d) return;
+        const srcEl = state.source === 'upload' && state.uploadedImage
+          ? state.uploadedImage
+          : (state.source === 'webcam' && state.webcamReady ? webcamVideo : basePortraitCanvas);
+
+        if (fallbackSampleCanvas.width !== cols || fallbackSampleCanvas.height !== rows) {
+          fallbackSampleCanvas.width = cols;
+          fallbackSampleCanvas.height = rows;
+        }
+        fallbackSampleCtx.save();
+        if (state.source === 'webcam') {
+          fallbackSampleCtx.translate(cols, 0);
+          fallbackSampleCtx.scale(-1, 1);
+        }
+        fallbackSampleCtx.drawImage(srcEl, 0, 0, cols, rows);
+        fallbackSampleCtx.restore();
+
+        const pixels = fallbackSampleCtx.getImageData(0, 0, cols, rows).data;
+        const rampLen = (CHARSETS[state.charset] || CHARSETS.detailed).ramp.length;
+        const cellW = rect.w / cols;
+        const cellH = rect.h / rows;
+
+        ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx2d.fillStyle = '#000000';
+        ctx2d.fillRect(0, 0, viewW, viewH);
+
+        for (let r = 0; r < rows; r++) {
+          const dy = rect.y + r * cellH;
+          for (let c = 0; c < cols; c++) {
+            const idx = (r * cols + c) * 4;
+            let lum = (0.2126 * pixels[idx] + 0.7152 * pixels[idx + 1] + 0.0722 * pixels[idx + 2]) / 255;
+            if (state.shadowLift > 0) {
+              lum = Math.pow(Math.max(0, lum), 1 - state.shadowLift * 0.72) + state.shadowLift * 0.11;
+            }
+            lum = (lum - 0.5) * state.contrast + 0.5 + state.brightness;
+            if (lum < state.cutoff) continue;
+            lum = Math.min(1, Math.max(0, (lum - state.cutoff) / Math.max(0.01, 1 - state.cutoff)));
+
+            const gIdx = Math.min(rampLen - 1, Math.max(1, Math.floor(lum * (rampLen - 1))));
+            ctx2d.globalAlpha = 0.25 + lum * 0.75;
+            ctx2d.drawImage(
+              atlasCanvas,
+              gIdx * GLYPH_CELL, 0, GLYPH_CELL, GLYPH_CELL,
+              rect.x + c * cellW, dy, cellW, cellH
+            );
+          }
+        }
+        ctx2d.globalAlpha = 1;
+      }
+
+      // =========================================================================
+      // 7. VIEWPORT GEOMETRY, PERFORMANCE MODE & ANIMATION LOOP
+      // =========================================================================
+      function getTargetDpr() {
+        const raw = window.devicePixelRatio || 1;
+        if (state.perfMode === 'battery') return 1;
+        if (state.perfMode === 'high') return Math.min(raw, 2);
+        return Math.min(raw, 1.75);
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = getTargetDpr();
+        const pw = Math.max(1, Math.floor(viewW * dpr));
+        const ph = Math.max(1, Math.floor(viewH * dpr));
+        canvas.width = pw;
+        canvas.height = ph;
+        canvas.style.width = viewW + 'px';
+        canvas.style.height = viewH + 'px';
+        if (gl) {
+          ensureFboSize(pw, ph);
+        }
+      }
+
+      function getPortraitViewportRect() {
+        const srcAspect = state.sourceNatW / Math.max(1, state.sourceNatH);
+        const pad = state.framing === 'contain' ? 0.94 : 1.0;
+        const availW = viewW * pad;
+        const availH = viewH * pad;
+        const viewAspect = availW / Math.max(1, availH);
+
+        let baseW, baseH;
+        if (state.framing === 'contain') {
+          if (srcAspect > viewAspect) {
+            baseW = availW;
+            baseH = baseW / srcAspect;
+          } else {
+            baseH = availH;
+            baseW = baseH * srcAspect;
+          }
+        } else {
+          if (srcAspect > viewAspect) {
+            baseH = availH;
+            baseW = baseH * srcAspect;
+          } else {
+            baseW = availW;
+            baseH = baseW / srcAspect;
+          }
+        }
+
+        const w = baseW * state.zoom;
+        const h = baseH * state.zoom;
+        const x = (viewW - w) * 0.5 + state.panX;
+        const y = (viewH - h) * 0.5 + state.panY;
+        return { x, y, w, h };
+      }
+
+      function triggerBlink(allowDouble = false) {
+        if (state.blinkState !== 'open') return;
+        state.blinkState = 'closing';
+        state.blinkProgress = 0;
+        state.pendingDoubleBlink = allowDouble && Math.random() < 0.2;
+      }
+
+      function triggerReveal() {
+        state.revealStartTime = performance.now() * 0.001;
+      }
+
+      function resetCamera() {
+        state.targetZoom = 1.0;
+        state.targetPanX = 0;
+        state.targetPanY = 0;
+      }
+
+      function spawnRipple(x, y) {
+        const idx = state.rippleCursor * 4;
+        state.rippleData[idx] = x;
+        state.rippleData[idx + 1] = y;
+        state.rippleData[idx + 2] = performance.now() * 0.001;
+        state.rippleData[idx + 3] = 1.0;
+        state.rippleCursor = (state.rippleCursor + 1) % 4;
+      }
+
+      // FPS & HUD elements
+      const drawerFpsBadge = document.getElementById('drawerFpsBadge');
+      const hudFpsText = document.getElementById('hudFpsText');
+      const hudGridText = document.getElementById('hudGridText');
+      let fpsFrames = 0;
+      let fpsLastMs = performance.now();
+      let lastFrameSec = performance.now() * 0.001;
+
+      function renderFrame(nowMs) {
+        const now = nowMs * 0.001;
+        const dt = Math.min(0.05, Math.max(0.001, now - lastFrameSec));
+        lastFrameSec = now;
+
+        // FPS counter (updates every 400ms, zero per-frame DOM thrashing)
+        fpsFrames++;
+        if (nowMs - fpsLastMs >= 400) {
+          const fps = Math.round((fpsFrames * 1000) / (nowMs - fpsLastMs));
+          const label = `${fps} FPS`;
+          drawerFpsBadge.textContent = label;
+          if (state.showHud) hudFpsText.textContent = label;
+          fpsFrames = 0;
+          fpsLastMs = nowMs;
+        }
+
+        // Smooth exponential damping for camera
+        const camEase = 1 - Math.exp(-10 * dt);
+        state.zoom += (state.targetZoom - state.zoom) * camEase;
+        state.panX += (state.targetPanX - state.panX) * camEase;
+        state.panY += (state.targetPanY - state.panY) * camEase;
+
+        // Eye gaze & subtle idle micro-saccades
+        if (now > state.nextSaccadeTime) {
+          state.saccadeX = (Math.random() - 0.5) * 0.24;
+          state.saccadeY = (Math.random() - 0.5) * 0.14;
+          state.nextSaccadeTime = now + 1.4 + Math.random() * 2.6;
+        }
+        const idle = (now - state.lastPointerMoveTime) > 3.2 || !state.pointerActive;
+        const desiredGazeX = idle ? state.saccadeX : Math.max(-1, Math.min(1, state.pointerNormX * 1.25));
+        const desiredGazeY = idle ? state.saccadeY : Math.max(-1, Math.min(1, state.pointerNormY * 1.15));
+        const gazeEase = 1 - Math.exp(-10 * dt);
+        state.gazeX += (desiredGazeX - state.gazeX) * gazeEase;
+        state.gazeY += (desiredGazeY - state.gazeY) * gazeEase;
+
+        // Natural asymmetric blinking
+        if (state.blinkState === 'open') {
+          if (now >= state.nextBlinkTime) {
+            triggerBlink(true);
+            state.nextBlinkTime = now + 2.8 + Math.random() * 3.8;
+          }
+        } else if (state.blinkState === 'closing') {
+          state.blinkProgress += dt / 0.07;
+          if (state.blinkProgress >= 1) {
+            state.blinkProgress = 1;
+            state.blinkAmount = 1;
+            state.blinkState = 'opening';
+          } else {
+            const t = state.blinkProgress;
+            state.blinkAmount = t * t * (3 - 2 * t);
+          }
+        } else if (state.blinkState === 'opening') {
+          state.blinkProgress -= dt / 0.125;
+          if (state.blinkProgress <= 0) {
+            state.blinkProgress = 0;
+            state.blinkAmount = 0;
+            state.blinkState = 'open';
+            if (state.pendingDoubleBlink) {
+              state.pendingDoubleBlink = false;
+              state.nextBlinkTime = now + 0.14;
+            }
+          } else {
+            const t = state.blinkProgress;
+            state.blinkAmount = t * t * (3 - 2 * t);
+          }
+        }
+
+        // Only re-upload webcam texture when a genuinely new video frame is available
+        if (state.source === 'webcam' && state.webcamReady && webcamVideo.readyState >= 2) {
+          if (webcamVideo.currentTime !== state.lastWebcamTime) {
+            state.lastWebcamTime = webcamVideo.currentTime;
+            if (webcamVideo.videoWidth > 0 && (state.sourceNatW !== webcamVideo.videoWidth || state.sourceNatH !== webcamVideo.videoHeight)) {
+              state.sourceNatW = webcamVideo.videoWidth;
+              state.sourceNatH = webcamVideo.videoHeight;
+            }
+            uploadSourceToGPU(webcamVideo);
+          }
+        }
+
+        const rect = getPortraitViewportRect();
+        const cols = state.density;
+        const charAspect = 0.56;
+        const rows = Math.max(16, Math.round((rect.h / (rect.w / cols)) * charAspect));
+        if (state.showHud) hudGridText.textContent = `${cols}×${rows}`;
+
+        if (!state.useWebGL) {
+          renderCanvas2DFallback(rect, cols, rows);
+          return;
+        }
+
+        // --- WEBGL PASS 1: RENDER CRISP ASCII TO FBO ---
+        const pw = canvas.width;
+        const ph = canvas.height;
+        const useBloom = state.glow > 0.01 && state.perfMode !== 'battery';
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, useBloom ? glRes.fbo : null);
+        gl.viewport(0, 0, pw, ph);
+
+        gl.useProgram(glRes.asciiProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, glRes.quadBuf);
+        gl.enableVertexAttribArray(glRes.aPos1);
+        gl.vertexAttribPointer(glRes.aPos1, 2, gl.FLOAT, false, 0, 0);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, glRes.sourceTex);
+        gl.uniform1i(glRes.uAscii.uSourceTex, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, glRes.atlasTex);
+        gl.uniform1i(glRes.uAscii.uAtlasTex, 1);
+
+        const ramp = (CHARSETS[state.charset] || CHARSETS.detailed).ramp;
+        const theme = THEMES[state.theme] || THEMES.silver;
+        const u = glRes.uAscii;
+
+        gl.uniform1f(u.uGlyphCount, ramp.length);
+        gl.uniform2f(u.uResolution, viewW, viewH);
+        gl.uniform4f(u.uRect, rect.x, rect.y, rect.w, rect.h);
+        gl.uniform2f(u.uGrid, cols, rows);
+        gl.uniform1f(u.uTime, now);
+        gl.uniform1f(u.uMirrorX, state.source === 'webcam' ? 1.0 : 0.0);
+
+        gl.uniform1f(u.uContrast, state.contrast);
+        gl.uniform1f(u.uBrightness, state.brightness);
+        gl.uniform1f(u.uShadowLift, state.shadowLift);
+        gl.uniform1f(u.uCutoff, state.cutoff);
+        gl.uniform1f(u.uMotion, state.motion);
+
+        gl.uniform1f(u.uIsOriginalColor, theme.isOriginal ? 1.0 : 0.0);
+        gl.uniform3fv(u.uColorLow, theme.low);
+        gl.uniform3fv(u.uColorMid, theme.mid);
+        gl.uniform3fv(u.uColorHigh, theme.high);
+
+        gl.uniform2f(u.uPointer, state.pointerX, state.pointerY);
+        gl.uniform1f(u.uPointerActive, state.pointerActive ? 1.0 : 0.0);
+        gl.uniform1f(u.uRevealP, Math.min(1, Math.max(0, (now - state.revealStartTime) / state.revealDuration)));
+        gl.uniform4fv(u.uRipples, state.rippleData);
+
+        const activeEyes = state.source === 'procedural' ? PROCEDURAL_EYES : (state.source === 'upload' ? state.customEyes : null);
+        const eyesOn = !!(activeEyes && (activeEyes.left || activeEyes.right));
+        const eScale = state.source === 'upload' ? state.eyeSizeScale : 1.0;
+
+        gl.uniform1f(u.uEyeEnabled, eyesOn ? 1.0 : 0.0);
+        if (activeEyes && activeEyes.left) {
+          gl.uniform4f(u.uEyeLeft, activeEyes.left.x, activeEyes.left.y, activeEyes.left.rx * eScale, activeEyes.left.ry * eScale);
+        } else {
+          gl.uniform4f(u.uEyeLeft, 0, 0, 0, 0);
+        }
+        if (activeEyes && activeEyes.right) {
+          gl.uniform4f(u.uEyeRight, activeEyes.right.x, activeEyes.right.y, activeEyes.right.rx * eScale, activeEyes.right.ry * eScale);
+        } else {
+          gl.uniform4f(u.uEyeRight, 0, 0, 0, 0);
+        }
+        gl.uniform2f(u.uGaze, state.gazeX, state.gazeY);
+        gl.uniform1f(u.uBlink, state.blinkAmount);
+        gl.uniform1f(u.uCalibrating, state.calibrating ? 1.0 : 0.0);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // --- WEBGL PASS 2: SOFT PHOSPHOR BLOOM COMPOSITE ---
+        if (useBloom) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, pw, ph);
+          gl.useProgram(glRes.bloomProg);
+          gl.bindBuffer(gl.ARRAY_BUFFER, glRes.quadBuf);
+          gl.enableVertexAttribArray(glRes.aPos2);
+          gl.vertexAttribPointer(glRes.aPos2, 2, gl.FLOAT, false, 0, 0);
+
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, glRes.fboTex);
+          gl.uniform1i(glRes.uBloom.uSceneTex, 0);
+          gl.uniform2f(glRes.uBloom.uTexel, 1.0 / pw, 1.0 / ph);
+          gl.uniform1f(glRes.uBloom.uGlow, state.glow);
+
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+      }
+
+      function loop(nowMs) {
+        if (state.isPaused) {
+          state.rafId = null;
+          return;
+        }
+        state.rafId = requestAnimationFrame(loop);
+        renderFrame(nowMs);
+      }
+
+      function startLoop() {
+        if (!state.rafId && !state.isPaused) {
+          lastFrameSec = performance.now() * 0.001;
+          state.rafId = requestAnimationFrame(loop);
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        state.isPaused = document.hidden;
+        if (!state.isPaused) startLoop();
+      });
+
+      // =========================================================================
+      // 8. UI CONTROLS, MEDIA UPLOAD, EYE CALIBRATION & ON-DEMAND EXPORT
+      // =========================================================================
+      const drawer = document.getElementById('controlDrawer');
+      const cornerPill = document.getElementById('cornerPill');
+      const fpsHud = document.getElementById('fpsHud');
+      const toastEl = document.getElementById('toast');
+      const photoInput = document.getElementById('photoInput');
+      const dropOverlay = document.getElementById('dropOverlay');
+      const calibrationBanner = document.getElementById('calibrationBanner');
+      const calibrationText = document.getElementById('calibrationText');
+      const uploadExtraControls = document.getElementById('uploadExtraControls');
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('opacity-0', 'translate-y-2');
+        toastEl.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('opacity-100', 'translate-y-0');
+          toastEl.classList.add('opacity-0', 'translate-y-2');
+        }, 2800);
+      }
+
+      function setDrawerOpen(open) {
+        state.drawerOpen = open;
+        drawer.classList.toggle('translate-x-full', !open);
+        cornerPill.classList.toggle('opacity-0', open);
+        cornerPill.classList.toggle('pointer-events-none', open);
+      }
+
+      const themeListEl = document.getElementById('themeList');
+      function renderThemeButtons() {
+        themeListEl.innerHTML = '';
+        Object.entries(THEMES).forEach(([key, t]) => {
+          const active = state.theme === key;
+          const btn = document.createElement('button');
+          btn.className = `flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left transition ${
+            active ? 'border-white/30 bg-white/15 text-white font-medium' : 'border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10'
+          }`;
+          btn.innerHTML = `
+            <span class="w-3 h-3 rounded-full shrink-0 border border-white/20" style="background:${t.swatch}"></span>
+            <span class="truncate">${t.name}</span>
+          `;
+          btn.addEventListener('click', () => {
+            state.theme = key;
+            renderThemeButtons();
+          });
+          themeListEl.appendChild(btn);
+        });
+      }
+
+      const charsetListEl = document.getElementById('charsetList');
+      function renderCharsetButtons() {
+        charsetListEl.innerHTML = '';
+        Object.entries(CHARSETS).forEach(([key, c]) => {
+          const active = state.charset === key;
+          const btn = document.createElement('button');
+          btn.className = `px-2.5 py-2 rounded-lg border text-left transition ${
+            active ? 'border-white/30 bg-white/15 text-white font-medium' : 'border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10'
+          }`;
+          btn.textContent = c.name;
+          btn.addEventListener('click', () => {
+            state.charset = key;
+            uploadAtlasToGPU();
+            renderCharsetButtons();
+          });
+          charsetListEl.appendChild(btn);
+        });
+      }
+
+      function stopWebcam() {
+        if (state.webcamStream) {
+          state.webcamStream.getTracks().forEach(t => t.stop());
+          state.webcamStream = null;
+          state.webcamReady = false;
+          state.lastWebcamTime = -1;
+        }
+      }
+
+      async function setSource(src) {
+        if (src !== 'webcam') stopWebcam();
+        if (src === 'upload' && !state.uploadedImage) {
+          photoInput.click();
+          return;
+        }
+
+        if (src === 'webcam') {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('Webcam is not supported in this browser');
+            return;
+          }
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+            });
+            state.webcamStream = stream;
+            webcamVideo.srcObject = stream;
+            await webcamVideo.play();
+            state.webcamReady = true;
+            state.source = 'webcam';
+            state.sourceNatW = webcamVideo.videoWidth || 1280;
+            state.sourceNatH = webcamVideo.videoHeight || 720;
+            showToast('Live Full-Frame Webcam active');
+          } catch (err) {
+            showToast('Camera access denied or unavailable');
+            return;
+          }
+        } else if (src === 'procedural') {
+          state.source = 'procedural';
+          state.sourceNatW = DEF_W;
+          state.sourceNatH = DEF_H;
+          uploadSourceToGPU(basePortraitCanvas);
+        } else if (src === 'upload') {
+          state.source = 'upload';
+          state.sourceNatW = state.uploadedImage.naturalWidth || state.uploadedImage.width || DEF_W;
+          state.sourceNatH = state.uploadedImage.naturalHeight || state.uploadedImage.height || DEF_H;
+          uploadSourceToGPU(state.uploadedImage);
+        }
+
+        document.querySelectorAll('.source-btn').forEach(btn => {
+          const act = btn.dataset.source === state.source;
+          btn.className = `source-btn px-2 py-2 rounded-lg border transition ${
+            act ? 'border-white/25 bg-white/15 text-white font-medium' : 'border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10'
+          }`;
+        });
+        uploadExtraControls.classList.toggle('hidden', state.source !== 'upload');
+        resetCamera();
+        triggerReveal();
+      }
+
+      function handleImageFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('Please choose a valid image file');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            state.uploadedImage = img;
+            state.customEyes = null;
+            setSource('upload');
+            showToast(`Full image loaded (${img.naturalWidth}×${img.naturalHeight}) · Open Controls (H) to Place Eyes`);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function startEyeCalibration() {
+        if (state.source !== 'upload' || !state.uploadedImage) {
+          showToast('Upload a photo first to place eyes');
+          return;
+        }
+        state.calibrating = true;
+        state.calibrationStep = 0;
+        state.customEyes = { left: null, right: null };
+        canvas.classList.add('calibrating');
+        calibrationText.textContent = 'Tap or click the center of the Left Eye';
+        calibrationBanner.classList.remove('hidden');
+        calibrationBanner.classList.add('flex');
+        setDrawerOpen(false);
+      }
+
+      function stopEyeCalibration() {
+        state.calibrating = false;
+        canvas.classList.remove('calibrating');
+        calibrationBanner.classList.add('hidden');
+        calibrationBanner.classList.remove('flex');
+      }
+
+      // Wire UI Events
+      document.getElementById('toggleDrawerPill').addEventListener('click', () => setDrawerOpen(!state.drawerOpen));
+      document.getElementById('closeDrawerBtn').addEventListener('click', () => setDrawerOpen(false));
+      document.getElementById('quickUploadBtn').addEventListener('click', () => photoInput.click());
+      document.getElementById('changePhotoBtn').addEventListener('click', () => photoInput.click());
+      document.getElementById('calibrateEyesBtn').addEventListener('click', startEyeCalibration);
+      document.getElementById('resetEyesBtn').addEventListener('click', () => {
+        state.customEyes = null;
+        showToast('Custom eye markers cleared');
+      });
+      document.getElementById('cancelCalibrationBtn').addEventListener('click', () => {
+        state.customEyes = null;
+        stopEyeCalibration();
+      });
+
+      photoInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handleImageFile(e.target.files[0]);
+          photoInput.value = '';
+        }
+      });
+
+      document.querySelectorAll('.source-btn').forEach(btn => {
+        btn.addEventListener('click', () => setSource(btn.dataset.source));
+      });
+
+      document.querySelectorAll('.framing-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.framing = btn.dataset.framing;
+          document.querySelectorAll('.framing-btn').forEach(b => {
+            const act = b.dataset.framing === state.framing;
+            b.className = `framing-btn px-2.5 py-2 rounded-lg border transition ${
+              act ? 'border-white/25 bg-white/15 text-white font-medium' : 'border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10'
+            }`;
+          });
+          resetCamera();
+        });
+      });
+
+      document.querySelectorAll('.perf-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.perfMode = btn.dataset.perf;
+          document.querySelectorAll('.perf-btn').forEach(b => {
+            const act = b.dataset.perf === state.perfMode;
+            b.className = `perf-btn px-2 py-1.5 rounded-lg border transition ${
+              act ? 'border-white/25 bg-white/15 text-white font-medium' : 'border-white/10 bg-white/5 text-neutral-300 hover:bg-white/10'
+            }`;
+          });
+          resizeCanvas();
+          showToast(`Performance Mode: ${state.perfMode.toUpperCase()}`);
+        });
+      });
+
+      const toggleHudBtn = document.getElementById('toggleHudBtn');
+      const hudKnob = document.getElementById('hudKnob');
+      toggleHudBtn.addEventListener('click', () => {
+        state.showHud = !state.showHud;
+        fpsHud.classList.toggle('hidden', !state.showHud);
+        fpsHud.classList.toggle('flex', state.showHud);
+        toggleHudBtn.classList.toggle('bg-emerald-500/60', state.showHud);
+        toggleHudBtn.classList.toggle('bg-white/15', !state.showHud);
+        hudKnob.classList.toggle('translate-x-5', state.showHud);
+        hudKnob.classList.toggle('translate-x-1', !state.showHud);
+        hudKnob.classList.toggle('bg-white', state.showHud);
+      });
+
+      // Sliders (instant GPU uniform updates)
+      const bindSlider = (id, valId, prop, fmt) => {
+        const el = document.getElementById(id);
+        const valEl = document.getElementById(valId);
+        el.addEventListener('input', () => {
+          const v = parseFloat(el.value);
+          state[prop] = v;
+          valEl.textContent = fmt(v);
+        });
+      };
+      bindSlider('sliderDensity', 'valDensity', 'density', v => `${v} cols`);
+      bindSlider('sliderContrast', 'valContrast', 'contrast', v => v.toFixed(2));
+      bindSlider('sliderBrightness', 'valBrightness', 'brightness', v => (v >= 0 ? '+' : '') + v.toFixed(2));
+      bindSlider('sliderShadowLift', 'valShadowLift', 'shadowLift', v => `${Math.round(v * 100)}%`);
+      bindSlider('sliderCutoff', 'valCutoff', 'cutoff', v => v.toFixed(2));
+      bindSlider('sliderGlow', 'valGlow', 'glow', v => v.toFixed(2));
+      bindSlider('sliderMotion', 'valMotion', 'motion', v => `${v.toFixed(1)}x`);
+      bindSlider('sliderEyeSize', 'valEyeSize', 'eyeSizeScale', v => `${v.toFixed(2)}x`);
+
+      document.getElementById('blinkNowBtn').addEventListener('click', () => triggerBlink(false));
+      document.getElementById('replayRevealBtn').addEventListener('click', triggerReveal);
+      document.getElementById('resetViewBtn').addEventListener('click', resetCamera);
+
+      // Export High-Res PNG
+      document.getElementById('exportPngBtn').addEventListener('click', () => {
+        renderFrame(performance.now());
+        const link = document.createElement('a');
+        link.download = `living-ascii-portrait-${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        showToast('High-res PNG downloaded');
+      });
+
+      // On-Demand Raw ASCII Text Export (zero runtime cost)
+      document.getElementById('copyAsciiBtn').addEventListener('click', () => {
+        const srcEl = state.source === 'upload' && state.uploadedImage
+          ? state.uploadedImage
+          : (state.source === 'webcam' && state.webcamReady ? webcamVideo : basePortraitCanvas);
+
+        const cols = state.density;
+        const srcAspect = state.sourceNatW / Math.max(1, state.sourceNatH);
+        const rows = Math.max(16, Math.round((cols / srcAspect) * 0.56));
+        const tmp = document.createElement('canvas');
+        tmp.width = cols;
+        tmp.height = rows;
+        const tCtx = tmp.getContext('2d');
+        if (state.source === 'webcam') {
+          tCtx.translate(cols, 0);
+          tCtx.scale(-1, 1);
+        }
+        tCtx.drawImage(srcEl, 0, 0, cols, rows);
+        const px = tCtx.getImageData(0, 0, cols, rows).data;
+        const ramp = (CHARSETS[state.charset] || CHARSETS.detailed).ramp;
+        const rampLen = ramp.length;
+        const lines = [];
+
+        for (let r = 0; r < rows; r++) {
+          let line = '';
+          for (let c = 0; c < cols; c++) {
+            const idx = (r * cols + c) * 4;
+            let lum = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
+            if (state.shadowLift > 0) {
+              lum = Math.pow(Math.max(0, lum), 1 - state.shadowLift * 0.72) + state.shadowLift * 0.11;
+            }
+            lum = (lum - 0.5) * state.contrast + 0.5 + state.brightness;
+            if (lum < state.cutoff) {
+              line += ' ';
+            } else {
+              lum = Math.min(1, Math.max(0, (lum - state.cutoff) / Math.max(0.01, 1 - state.cutoff)));
+              line += ramp[Math.min(rampLen - 1, Math.max(1, Math.floor(lum * (rampLen - 1))))];
+            }
+          }
+          lines.push(line);
+        }
+
+        const ta = document.createElement('textarea');
+        ta.value = lines.join('\n');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Full ASCII text copied to clipboard');
+        } catch (err) {
+          showToast('Unable to copy ASCII');
+        }
+        document.body.removeChild(ta);
+      });
+
+      // =========================================================================
+      // 9. POINTER, PAN/ZOOM, PINCH, DRAG-DROP, CLIPBOARD PASTE & KEYBOARD
+      // =========================================================================
+      let isDragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragMoved = false;
+      let panOriginX = 0;
+      let panOriginY = 0;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (state.calibrating) {
+          const rect = getPortraitViewportRect();
+          const nx = Math.min(0.98, Math.max(0.02, (e.clientX - rect.x) / rect.w));
+          const ny = Math.min(0.98, Math.max(0.02, (e.clientY - rect.y) / rect.h));
+          if (state.calibrationStep === 0) {
+            state.customEyes.left = { x: nx, y: ny, rx: 0.044, ry: 0.022 };
+            state.calibrationStep = 1;
+            calibrationText.textContent = 'Now tap or click the center of the Right Eye';
+          } else {
+            state.customEyes.right = { x: nx, y: ny, rx: 0.044, ry: 0.022 };
+            stopEyeCalibration();
+            triggerBlink(false);
+            showToast('Eyes calibrated! Move cursor to test tracking');
+          }
+          return;
+        }
+
+        isDragging = true;
+        dragMoved = false;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        panOriginX = state.targetPanX;
+        panOriginY = state.targetPanY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        state.pointerX = e.clientX;
+        state.pointerY = e.clientY;
+        state.pointerNormX = (e.clientX / Math.max(1, viewW)) * 2 - 1;
+        state.pointerNormY = (e.clientY / Math.max(1, viewH)) * 2 - 1;
+        state.pointerActive = true;
+        state.lastPointerMoveTime = performance.now() * 0.001;
+
+        if (isDragging) {
+          const dx = e.clientX - dragStartX;
+          const dy = e.clientY - dragStartY;
+          if (Math.hypot(dx, dy) > 4) dragMoved = true;
+          if (dragMoved) {
+            state.targetPanX = panOriginX + dx;
+            state.targetPanY = panOriginY + dy;
+          }
+        }
+      });
+
+      canvas.addEventListener('pointerup', (e) => {
+        if (isDragging && !dragMoved) {
+          spawnRipple(e.clientX, e.clientY);
+          triggerBlink(false);
+        }
+        isDragging = false;
+      });
+
+      canvas.addEventListener('pointerleave', () => {
+        state.pointerActive = false;
+      });
+
+      canvas.addEventListener('dblclick', () => {
+        if (!state.calibrating) resetCamera();
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = Math.exp(-e.deltaY * 0.0012);
+        state.targetZoom = Math.min(3.5, Math.max(0.6, state.targetZoom * factor));
+      }, { passive: false });
+
+      // Touch Pinch-to-Zoom
+      let lastPinchDist = 0;
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          isDragging = false;
+          lastPinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2) {
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          if (lastPinchDist > 0) {
+            state.targetZoom = Math.min(3.5, Math.max(0.6, state.targetZoom * (dist / lastPinchDist)));
+          }
+          lastPinchDist = dist;
+        }
+      }, { passive: true });
+
+      // Drag & Drop
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropOverlay.classList.remove('hidden');
+        dropOverlay.classList.add('flex');
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget === null) {
+          dropOverlay.classList.add('hidden');
+          dropOverlay.classList.remove('flex');
+        }
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropOverlay.classList.add('hidden');
+        dropOverlay.classList.remove('flex');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleImageFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      // Clipboard Paste (Ctrl+V / Cmd+V)
+      window.addEventListener('paste', (e) => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) handleImageFile(file);
+            break;
+          }
+        }
+      });
+
+      // Keyboard Shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        const key = e.key.toLowerCase();
+        if (key === 'h') {
+          setDrawerOpen(!state.drawerOpen);
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          triggerBlink(false);
+        } else if (key === 'r') {
+          triggerReveal();
+        } else if (key === '0') {
+          resetCamera();
+        } else if (key === 'escape') {
+          if (state.calibrating) stopEyeCalibration();
+          else if (state.drawerOpen) setDrawerOpen(false);
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // =========================================================================
+      // 10. INITIALIZATION
+      // =========================================================================
+      window.onload = () => {
+        synthesizeProceduralPortrait();
+        renderThemeButtons();
+        renderCharsetButtons();
+
+        state.useWebGL = initWebGL();
+        if (!state.useWebGL) {
+          ctx2d = canvas.getContext('2d', { alpha: false });
+          document.getElementById('hudEngineBadge').textContent = '2D Atlas';
+          document.getElementById('drawerEngineSubtitle').textContent = 'Canvas 2D Sprite Atlas · Full-Frame';
+        }
+
+        uploadAtlasToGPU();
+        uploadSourceToGPU(basePortraitCanvas);
+        resizeCanvas();
+
+        state.nextBlinkTime = performance.now() * 0.001 + 2.2;
+        triggerReveal();
+        startLoop();
+      };
+    })();
+  </script>
+</body>
+</html>
